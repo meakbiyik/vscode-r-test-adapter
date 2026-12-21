@@ -96,5 +96,73 @@ suite("testthat/parser", () => {
         ]);
     });
 
+    test("Literal paste titles preserve escapes, separators and source positions", async () => {
+        const document = await vscode.workspace.openTextDocument({
+            content: String.raw`testthat::test_that(paste(
+  "it's", # comments are not arguments
+  'a "path"', "C:\\tmp"
+), {})
+test_that(paste0('it\'s', "\t\"quoted\""), {})
+testthat::describe(base::paste("top", sep = "::", "level"), {
+  testthat::it(paste0("a", "b"), {})
+  it(paste("c", "d", sep = "\n"), {})
+  it("plain\\title", {})
+})`,
+        });
+        const matches = await parser._unittestable.findTests(document.uri);
+        expect(matches.map((m) => [m.testSuperLabel, m.testLabel])).to.deep.equal([
+            [undefined, `it's a "path" C:\\tmp`],
+            [undefined, `it's\t"quoted"`],
+            ["top::level", "ab"],
+            ["top::level", "c\nd"],
+            ["top::level", "plain\\title"],
+        ]);
+        expect(matches[0].testEndPosition.line).to.equal(3);
+        expect(matches[2].testSuperStartPosition?.line).to.equal(5);
+        expect(matches[2].testStartPosition.line).to.equal(6);
+    });
+
+    test("R numeric escapes decode in literal titles, paste arguments and separators", async () => {
+        const document = await vscode.workspace.openTextDocument({
+            content: String.raw`test_that(desc = "\u00e9\U0001f600", code = {})
+test_that("\x41\102\xc3\251", {})
+describe(paste0("\u{41}", "\U{1F600}"), {
+  it(paste("\101", "\x42", sep = "\u003a"), {})
+  it(paste("a", "b", sep = "\x2d\076"), {})
+})`,
+        });
+        const matches = await parser._unittestable.findTests(document.uri);
+        expect(matches.map((m) => [m.testSuperLabel, m.testLabel])).to.deep.equal([
+            [undefined, "é😀"],
+            [undefined, "ABé"],
+            ["A😀", "A:B"],
+            ["A😀", "a->b"],
+        ]);
+    });
+
+    test("Dynamic and unsupported titles are skipped without losing literal siblings", async () => {
+        const document = await vscode.workspace.openTextDocument({
+            content: `test_that(paste("prefix", x), {})
+test_that(paste0("prefix", get_name()), {})
+test_that(paste("a", "b", sep = x), {})
+test_that(paste("a", "b", sep = "", sep = "!"), {})
+test_that(paste0("a", sep = "!"), {})
+test_that(paste("a", , "b"), {})
+test_that(paste("a", collapse = ""), {})
+test_that(code = paste("body"), desc = get_title())
+test_that(code = "body", desc = get_title())
+test_that(other::paste("a"), {})
+describe(paste0("dynamic", x), { it("ignored", {}) })
+describe("static", {
+  it(paste(x, "suffix"), {})
+  it("kept", {})
+})`,
+        });
+        const matches = await parser._unittestable.findTests(document.uri);
+        expect(matches.map((m) => [m.testSuperLabel, m.testLabel])).to.deep.equal([
+            ["static", "kept"],
+        ]);
+    });
+
     controller.dispose();
 });

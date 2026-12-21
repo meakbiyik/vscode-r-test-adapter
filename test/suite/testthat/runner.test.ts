@@ -1,3 +1,5 @@
+import { recordTestRun } from "../recordTestRun";
+import { testthatEntryPoint } from "../../../src/testthat/runner";
 import { runTestthatTest } from "../../../src/runner";
 import * as utils from "../../../src/util";
 import parseTestsFromFile from "../../../src/testthat/parser";
@@ -17,7 +19,10 @@ const testRepoPath = path.join(__dirname, "..", "..", "..", "..", "test", "testR
 const testRepoTestsPath = path.join(testRepoPath, "tests", "testthat");
 
 suite("testthat/runner", () => {
-    const controller = vscode.tests.createTestController("fake-controller", "Fake Controller");
+    const controller = vscode.tests.createTestController(
+        "testthat-runner-controller",
+        "Fake Controller"
+    );
     const workspaceFolder = <vscode.WorkspaceFolder>{
         uri: vscode.Uri.file(testRepoPath),
         name: "testRepo",
@@ -38,6 +43,44 @@ suite("testthat/runner", () => {
         tempFilePaths,
         context: <vscode.ExtensionContext>{},
     };
+
+    test("Entry point quotes test and describe titles as R strings", async () => {
+        const uri = vscode.Uri.file(path.join(testRepoTestsPath, "test-email.R"));
+        const label = `it's "quoted" C:\\tmp\nnext`;
+        const item = controller.createTestItem(utils.encodeNodeId(uri.fsPath, label), label, uri);
+        const script = await testthatEntryPoint(testingTools, item, false, false);
+        const quoted = String.raw`"it's \"quoted\" C:\\tmp\nnext"`;
+        expect(script).to.include(`if (${quoted} == description)`);
+        expect(script).to.include(`if (${quoted} == desc)`);
+        expect(script).not.to.include(item.id);
+    });
+
+    test("Running a computed describe group excludes sibling tests", async () => {
+        const uri = vscode.Uri.file(path.join(testRepoTestsPath, "test-email.R"));
+        const file = utils._unittestable.getOrCreateFile(
+            ItemFramework.Testthat,
+            testingTools,
+            uri,
+            true
+        );
+        await parseTestsFromFile(testingTools, file);
+        const group = file.children.get(utils.encodeNodeId(uri.fsPath, "Email address"))!;
+        const { recording, outcomes } = recordTestRun(
+            controller.createTestRun(new vscode.TestRunRequest([group]))
+        );
+        try {
+            const stdout = await runTestthatTest(testingTools, recording, group, false);
+            expect(outcomes).to.have.members([
+                `skipped ${utils.encodeNodeId(uri.fsPath, "works", group.label)}`,
+                `passed ${utils.encodeNodeId(uri.fsPath, "got EMAIL env var", group.label)}`,
+            ]);
+            // The stream ignores unselected items, so also check what R actually ran.
+            expect(stdout).not.to.include('"test":"Email address works"');
+            expect(stdout).not.to.include('"test":"EMAIL env var"');
+        } finally {
+            recording.end();
+        }
+    });
 
     test("Single test file run for pass", async () => {
         const TestItem = utils._unittestable.getOrCreateFile(
@@ -169,5 +212,5 @@ suite("testthat/runner", () => {
         expect(skip_count).to.be.equal(1);
     });
 
-    controller.dispose();
+    suiteTeardown(() => controller.dispose());
 });

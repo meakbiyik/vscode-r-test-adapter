@@ -29,20 +29,15 @@ export async function testthatEntryPoint(
     };
     let devtoolsMethod = major == 2 && minor < 4 ? "test_file" : "test_active_file";
 
-    let isDescribe = false;
-    // This if statement sanitizes the 'test' argument.
-    // 1) for describe(...) tests: retrieve the describe() expression, if the original test is an it(...) expression
-    // 2) for test_that(...) tests:  does nothing
-    if (test.parent != undefined && test.parent.parent != undefined) {
-        test = test.parent;
-        isDescribe = true;
-    }
+    // Selecting an it() runs its enclosing describe(), just like selecting the group.
+    if (test.parent?.parent) test = test.parent;
+    const isDescribe = !isWholeFile && test.children.size > 0;
     let config = vscode.workspace.getConfiguration("RTestAdapter");
     let rRootPackage: string = config.get<string>("RPackageRoot")!;
     if (rRootPackage == "") {
         rRootPackage = vscode.workspace.getWorkspaceFolder(test.uri!)!.uri.fsPath.replace(/\\/g, "/");
     }
-    const testLabel = test?.label;
+    const testLabel = JSON.stringify(test.label);
     const testPath = test?.uri!.fsPath.replace(/\\/g, "/");
 
     return `
@@ -51,8 +46,6 @@ export async function testthatEntryPoint(
 # This file modifies the original behavior of the testthat::test_that and testthat::describe methods
 # such that they trigger only the tests specified by the 'desc' argument.
 # Please report any unwanted effects at https://github.com/meakbiyik/vscode-r-test-adapter/issues.
-
-# Entry point for the '${test.id}' test follows...
 
 TEST_THAT <- "test_that"
 DESCRIBE <- "describe"
@@ -67,16 +60,16 @@ new_test_that <- function(...) { }
 if (!IS_WHOLE_FILE_TEST) {
     if (IS_DESCRIBE) {
         orig_describe <- testthat::describe
-        new_describe <- function(desc, ...) {
-            if ('${testLabel}' == desc) {
-                orig_describe(desc, ...)
+        new_describe <- function(description, ...) {
+            if (${testLabel} == description) {
+                orig_describe(description, ...)
             }
         }
 
     } else {
         orig_test_that <- testthat::test_that
         new_test_that <- function(desc, ...) {
-            if ('${testLabel}' == desc) {
+            if (${testLabel} == desc) {
                 orig_test_that(desc, ...)
             }
         }

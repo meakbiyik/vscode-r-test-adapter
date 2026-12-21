@@ -12,6 +12,12 @@ Additionally, in order to debug tests, you will need to install:
  1. the [R Debugger extension](https://marketplace.visualstudio.com/items/?itemName=RDebugger.r-debugger)
  2. the [vscDebugger](https://github.com/ManuelHentschel/vscDebugger) package in R
 
+## testthat title discovery
+
+The adapter discovers `test_that()`, `describe()` and `it()` titles written as quoted strings or as `paste()` and `paste0()` calls with quoted string arguments. Calls can span multiple lines. For example, `paste("read", "file")` gives `read file`, `paste("read", "file", sep = "-")` gives `read-file`, and `paste0("read", "File")` gives `readFile`.
+
+Discovery does not run R. Titles that depend on variables, nested calls or other expressions are skipped. Only `paste()` supports a literal `sep` argument.
+
 ## Configuration
 
 The following parameters are supported .vscode/settings.json.
@@ -27,6 +33,25 @@ in VSCode.
     "RTestAdapter.RPackageRoot": "" // default
 }
 ```
+
+#### Test environment
+
+Set `RTestAdapter.env` in a workspace folder's `.vscode/settings.json` to add or
+replace environment variables for **Run Test** with `testthat` and `tinytest`.
+Other variables are inherited from VS Code. Values are literal strings, not
+shell expressions. The default is `{}`.
+
+```json
+{
+    "RTestAdapter.env": {
+        "NOT_CRAN": "true",
+        "TEST_DATA_DIR": "data/test fixtures"
+    }
+}
+```
+
+This setting does not apply to **Debug Test** (launched by R Debugger) or the
+initial `devtools` version check.
 
 #### Test search paths
 
