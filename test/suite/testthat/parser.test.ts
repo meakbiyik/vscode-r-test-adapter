@@ -69,65 +69,29 @@ suite("testthat/parser", () => {
         expect(matches).to.be.deep.equalInAnyOrder([
             {
                 testLabel: "Email address works",
-                testStartPosition: {
-                    b: 0,
-                    a: 3,
-                },
-                testEndPosition: {
-                    b: 2,
-                    a: 7,
-                },
+                testStartPosition: new vscode.Position(3, 0),
+                testEndPosition: new vscode.Position(7, 2),
             },
             {
                 testLabel: "EMAIL env var",
-                testStartPosition: {
-                    b: 0,
-                    a: 9,
-                },
-                testEndPosition: {
-                    b: 2,
-                    a: 13,
-                },
+                testStartPosition: new vscode.Position(9, 0),
+                testEndPosition: new vscode.Position(13, 2),
             },
             {
                 testSuperLabel: "Email address",
                 testLabel: "works",
-                testStartPosition: {
-                    b: 2,
-                    a: 16,
-                },
-                testEndPosition: {
-                    b: 4,
-                    a: 20,
-                },
-                testSuperStartPosition: {
-                    b: 0,
-                    a: 15,
-                },
-                testSuperEndPosition: {
-                    b: 2,
-                    a: 27,
-                },
+                testStartPosition: new vscode.Position(16, 2),
+                testEndPosition: new vscode.Position(20, 4),
+                testSuperStartPosition: new vscode.Position(15, 0),
+                testSuperEndPosition: new vscode.Position(27, 2),
             },
             {
                 testSuperLabel: "Email address",
                 testLabel: "got EMAIL env var",
-                testStartPosition: {
-                    b: 2,
-                    a: 22,
-                },
-                testEndPosition: {
-                    b: 4,
-                    a: 26,
-                },
-                testSuperStartPosition: {
-                    b: 0,
-                    a: 15,
-                },
-                testSuperEndPosition: {
-                    b: 2,
-                    a: 27,
-                },
+                testStartPosition: new vscode.Position(22, 2),
+                testEndPosition: new vscode.Position(26, 4),
+                testSuperStartPosition: new vscode.Position(15, 0),
+                testSuperEndPosition: new vscode.Position(27, 2),
             },
         ]);
     });
