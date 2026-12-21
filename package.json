@@ -5,7 +5,7 @@
   "icon": "img/icon.png",
   "author": "M. Eren Akbiyik <erenakbiyik@gmail.com>",
   "publisher": "meakbiyik",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "license": "SEE LICENSE IN LICENSE",
   "homepage": "https://github.com/meakbiyik/vscode-r-test-adapter",
   "repository": {
