@@ -35,4 +35,5 @@ test_that("warnings get backtraces", {
     warning("def")
   }
   f()
+  succeed()
 })
