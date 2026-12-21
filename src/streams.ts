@@ -65,11 +65,12 @@ function parseReporterLine(line: string): TestResult | undefined {
 // testthat 3.3 joins describe/it labels with " / ". Build aliases from the
 // tree, not by replacing separators that may also occur in either title.
 function groupedNames(selection: vscode.TestItem) {
-    const names = new Map<string, vscode.TestItem>();
+    const names = new Map<string, vscode.TestItem | null>();
     function visit(item: vscode.TestItem) {
         const group = item.parent;
         if (group && group.id !== selection.uri!.path) {
-            names.set(`${group.label} / ${item.label}`, item);
+            const name = `${group.label} / ${item.label}`;
+            names.set(name, names.has(name) ? null : item);
         }
         item.children.forEach(visit);
     }
@@ -80,15 +81,17 @@ function groupedNames(selection: vscode.TestItem) {
 function testthatItem(
     test: vscode.TestItem,
     data: TestResult,
-    groups: Map<string, vscode.TestItem>
+    groups: Map<string, vscode.TestItem | null>
 ): vscode.TestItem | undefined {
     const wholeFile = test.id === test.uri!.path;
     if (typeof data.test === "string" && data.test.length) {
         const id = encodeNodeId(test.uri!.fsPath, data.test);
         if (id === test.id) return test;
-        return (
-            findTestRecursively(id, test) ?? groups.get(data.test) ?? (wholeFile ? test : undefined)
-        );
+        const exact = findTestRecursively(id, test);
+        const alias = groups.get(data.test);
+        // A slash label can identify multiple grouped tests or a literal top-level test.
+        if (wholeFile && (alias === null || (alias && exact && alias !== exact))) return test;
+        return exact ?? alias ?? (wholeFile ? test : undefined);
     }
     // jsonlite serializes NULL names as {} for code outside test_that(). Keep
     // setup diagnostics, but don't pass a selected test on a top-level assertion.

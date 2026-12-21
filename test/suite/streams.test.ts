@@ -47,7 +47,18 @@ function fixture() {
             states.push(`errored ${item.id}`);
         },
     } as unknown as vscode.TestRun;
-    return { child, file, states, run, output: () => output };
+    function add(parent: vscode.TestItem, label: string) {
+        const item = {
+            id: encodeNodeId(file.uri!.fsPath, label, parent === file ? undefined : parent.label),
+            uri: file.uri,
+            label,
+            parent,
+            children: [],
+        } as unknown as vscode.TestItem;
+        (parent.children as unknown as vscode.TestItem[]).push(item);
+        return item;
+    }
+    return { add, child, file, states, run, output: () => output };
 }
 
 suite("streams", () => {
@@ -117,24 +128,33 @@ suite("streams", () => {
         assert.ok(!output().includes("unrelated"));
     });
 
+    test("ambiguous slash labels fall back to the file but respect narrower selections", async () => {
+        const { add, file, run, states } = fixture();
+        const group = add(file, "a");
+        const first = add(group, "b / c");
+        const second = add(add(file, "a / b"), "c");
+        const grouped = add(group, "d");
+        const literal = add(file, "a / d");
+        async function check(selection: vscode.TestItem, test: string, expected: vscode.TestItem) {
+            states.length = 0;
+            await new ChunkChannel([
+                JSON.stringify({ type: "add_result", test, result: "failure" }),
+            ]).start(run, selection, false);
+            assert.deepEqual(states, [`failed ${expected.id}`]);
+        }
+        await check(file, "a / b / c", file);
+        await check(file, "a / d", file);
+        await check(group, "a / b / c", first);
+        await check(second, "a / b / c", second);
+        await check(group, "a / d", grouped);
+        await check(literal, "a / d", literal);
+        await check(file, "a: b / c", first);
+        await check(file, "a / b: c", second);
+    });
+
     for (const separator of [": ", " / "]) {
         test(`testthat ${JSON.stringify(separator)} resolves only selected children`, async () => {
-            const { file, run, states } = fixture();
-            function add(parent: vscode.TestItem, label: string) {
-                const item = {
-                    id: encodeNodeId(
-                        file.uri!.fsPath,
-                        label,
-                        parent === file ? undefined : parent.label
-                    ),
-                    uri: file.uri,
-                    label,
-                    parent,
-                    children: [],
-                } as unknown as vscode.TestItem;
-                (parent.children as unknown as vscode.TestItem[]).push(item);
-                return item;
-            }
+            const { add, file, run, states } = fixture();
             const group = add(file, "group / literal: prefix");
             const child = add(group, "leaf: one / two");
             const sibling = add(group, `${child.label} more`);

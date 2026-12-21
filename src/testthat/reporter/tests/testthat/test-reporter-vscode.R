@@ -14,11 +14,14 @@ test_that("reporter emits framed JSON with test outcomes and diagnostics", {
   labels <- c("Success", "Failure:1", "Failure:2a", "Error:1", "errors get tracebacks",
               "explicit skips are reported", "empty tests are implicitly skipped",
               "warnings get backtraces")
-  for (type in c("start_test", "end_test")) {
-    expect_identical(vapply(events[types == type], `[[`, character(1), "test"), labels)
-  }
+  lifecycle <- events[3:(length(events) - 2)]
+  expect_identical(vapply(lifecycle, `[[`, character(1), "type"), c(
+    rep(c("start_test", "add_result", "end_test"), 7),
+    "start_test", "add_result", "add_result", "end_test"
+  ))
+  expect_identical(vapply(lifecycle, `[[`, character(1), "test"),
+                   rep(labels, c(rep(3, 7), 4)))
   results <- events[types == "add_result"]
-  expect_identical(vapply(results, `[[`, character(1), "test"), c(labels, labels[8]))
   expect_identical(vapply(results, `[[`, character(1), "result"), c(
     "success", "failure", "failure", "error", "error", "skip", "skip", "warning", "success"
   ))
