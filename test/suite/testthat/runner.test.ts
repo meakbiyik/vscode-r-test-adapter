@@ -1,3 +1,4 @@
+import { recordTestRun } from "../recordTestRun";
 import { testthatEntryPoint } from "../../../src/testthat/runner";
 import { runTestthatTest } from "../../../src/runner";
 import * as utils from "../../../src/util";
@@ -18,7 +19,10 @@ const testRepoPath = path.join(__dirname, "..", "..", "..", "..", "test", "testR
 const testRepoTestsPath = path.join(testRepoPath, "tests", "testthat");
 
 suite("testthat/runner", () => {
-    const controller = vscode.tests.createTestController("fake-controller", "Fake Controller");
+    const controller = vscode.tests.createTestController(
+        "testthat-runner-controller",
+        "Fake Controller"
+    );
     const workspaceFolder = <vscode.WorkspaceFolder>{
         uri: vscode.Uri.file(testRepoPath),
         name: "testRepo",
@@ -61,12 +65,21 @@ suite("testthat/runner", () => {
         );
         await parseTestsFromFile(testingTools, file);
         const group = file.children.get(utils.encodeNodeId(uri.fsPath, "Email address"))!;
-        const run = controller.createTestRun(new vscode.TestRunRequest([group]));
-        const stdout = await runTestthatTest(testingTools, run, group, false);
-        expect(stdout).to.include('"test":"Email address: works"');
-        expect(stdout).to.include('"test":"Email address: got EMAIL env var"');
-        expect(stdout).not.to.include('"test":"Email address works"');
-        expect(stdout).not.to.include('"test":"EMAIL env var"');
+        const { recording, outcomes } = recordTestRun(
+            controller.createTestRun(new vscode.TestRunRequest([group]))
+        );
+        try {
+            const stdout = await runTestthatTest(testingTools, recording, group, false);
+            expect(outcomes).to.have.members([
+                `skipped ${utils.encodeNodeId(uri.fsPath, "works", group.label)}`,
+                `passed ${utils.encodeNodeId(uri.fsPath, "got EMAIL env var", group.label)}`,
+            ]);
+            // The stream ignores unselected items, so also check what R actually ran.
+            expect(stdout).not.to.include('"test":"Email address works"');
+            expect(stdout).not.to.include('"test":"EMAIL env var"');
+        } finally {
+            recording.end();
+        }
     });
 
     test("Single test file run for pass", async () => {
@@ -199,5 +212,5 @@ suite("testthat/runner", () => {
         expect(skip_count).to.be.equal(1);
     });
 
-    controller.dispose();
+    suiteTeardown(() => controller.dispose());
 });
