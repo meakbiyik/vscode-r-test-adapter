@@ -62,12 +62,33 @@ function parseReporterLine(line: string): TestResult | undefined {
     return undefined;
 }
 
-function testthatItem(test: vscode.TestItem, data: TestResult): vscode.TestItem | undefined {
+// testthat 3.3 joins describe/it labels with " / ". Build aliases from the
+// tree, not by replacing separators that may also occur in either title.
+function groupedNames(selection: vscode.TestItem) {
+    const names = new Map<string, vscode.TestItem>();
+    function visit(item: vscode.TestItem) {
+        const group = item.parent;
+        if (group && group.id !== selection.uri!.path) {
+            names.set(`${group.label} / ${item.label}`, item);
+        }
+        item.children.forEach(visit);
+    }
+    visit(selection);
+    return names;
+}
+
+function testthatItem(
+    test: vscode.TestItem,
+    data: TestResult,
+    groups: Map<string, vscode.TestItem>
+): vscode.TestItem | undefined {
     const wholeFile = test.id === test.uri!.path;
     if (typeof data.test === "string" && data.test.length) {
         const id = encodeNodeId(test.uri!.fsPath, data.test);
         if (id === test.id) return test;
-        return findTestRecursively(id, test) ?? (wholeFile ? test : undefined);
+        return (
+            findTestRecursively(id, test) ?? groups.get(data.test) ?? (wholeFile ? test : undefined)
+        );
     }
     // jsonlite serializes NULL names as {} for code outside test_that(). Keep
     // setup diagnostics, but don't pass a selected test on a top-level assertion.
@@ -89,6 +110,7 @@ export abstract class VSCodeEventStream {
     protected abstract execute(stdout: Write, stderr: Write): Promise<void>;
 
     async start(run: vscode.TestRun, test: vscode.TestItem, tinytest: boolean): Promise<string> {
+        const groups = tinytest ? undefined : groupedNames(test);
         const outcomes = new Map<vscode.TestItem, Outcome>();
         let output = "";
         const append = (line: string) => {
@@ -126,7 +148,7 @@ export abstract class VSCodeEventStream {
             output += record + "\n";
             if (!["start_test", "add_result", "end_test"].includes(data.type)) return;
 
-            const item = tinytest ? test : testthatItem(test, data);
+            const item = groups ? testthatItem(test, data, groups) : test;
             if (!item) return;
             let outcome = outcomes.get(item);
             if (data.type === "end_test") {
@@ -221,7 +243,14 @@ export class ProcessChannel extends VSCodeEventStream {
 }
 
 export class DebugChannel extends VSCodeEventStream {
-    constructor(private folder: vscode.WorkspaceFolder, private file: string) {
+    constructor(
+        private folder: vscode.WorkspaceFolder,
+        private file: string,
+        private debug: Pick<
+            typeof vscode.debug,
+            "registerDebugAdapterTrackerFactory" | "startDebugging"
+        > = vscode.debug
+    ) {
         super();
     }
 
@@ -237,7 +266,7 @@ export class DebugChannel extends VSCodeEventStream {
         let registration: vscode.Disposable | undefined;
         try {
             await new Promise<void>((resolve, reject) => {
-                registration = vscode.debug.registerDebugAdapterTrackerFactory(config.type, {
+                registration = this.debug.registerDebugAdapterTrackerFactory(config.type, {
                     createDebugAdapterTracker(session) {
                         if (
                             !session.configuration.file ||
@@ -276,7 +305,7 @@ export class DebugChannel extends VSCodeEventStream {
                         };
                     },
                 });
-                vscode.debug.startDebugging(this.folder, config).then((started) => {
+                this.debug.startDebugging(this.folder, config).then((started) => {
                     if (!started) reject(Error("R debugging did not start"));
                 }, reject);
             });

@@ -3,7 +3,7 @@ import { promises as fs } from "fs";
 import * as path from "path";
 import * as tmp from "tmp-promise";
 import * as vscode from "vscode";
-import { ProcessChannel, VSCodeEventStream } from "../../src/streams";
+import { DebugChannel, ProcessChannel, VSCodeEventStream } from "../../src/streams";
 import { encodeNodeId, getDevtoolsVersion, getRscriptCommand, TestingTools } from "../../src/util";
 
 class ChunkChannel extends VSCodeEventStream {
@@ -117,6 +117,67 @@ suite("streams", () => {
         assert.ok(!output().includes("unrelated"));
     });
 
+    for (const separator of [": ", " / "]) {
+        test(`testthat ${JSON.stringify(separator)} resolves only selected children`, async () => {
+            const { file, run, states } = fixture();
+            function add(parent: vscode.TestItem, label: string) {
+                const item = {
+                    id: encodeNodeId(
+                        file.uri!.fsPath,
+                        label,
+                        parent === file ? undefined : parent.label
+                    ),
+                    uri: file.uri,
+                    label,
+                    parent,
+                    children: [],
+                } as unknown as vscode.TestItem;
+                (parent.children as unknown as vscode.TestItem[]).push(item);
+                return item;
+            }
+            const group = add(file, "group / literal: prefix");
+            const child = add(group, "leaf: one / two");
+            const sibling = add(group, `${child.label} more`);
+            const other = add(add(file, "other"), child.label);
+            const literal = add(file, "literal / top: level");
+            function result(item: vscode.TestItem, result: string) {
+                const test =
+                    item.parent === file ? item.label : item.parent!.label + separator + item.label;
+                return (
+                    [
+                        JSON.stringify({ type: "start_test", test }),
+                        JSON.stringify({ type: "add_result", test, result }),
+                        JSON.stringify({ type: "end_test", test }),
+                    ].join("\n") + "\n"
+                );
+            }
+            // testthat 3.3 also wraps the children in group-level events.
+            const groupEvent = (type: string) =>
+                separator === " / " ? JSON.stringify({ type, test: group.label }) + "\n" : "";
+            const records = [
+                result(other, "error"),
+                groupEvent("start_test"),
+                result(sibling, "failure"),
+                result(child, "success"),
+                groupEvent("end_test"),
+                result(literal, "skip"),
+            ];
+            await new ChunkChannel(records).start(run, file, false);
+            assert.deepEqual(states, [
+                `errored ${other.id}`,
+                `failed ${sibling.id}`,
+                `passed ${child.id}`,
+                `skipped ${literal.id}`,
+            ]);
+            states.length = 0;
+            await new ChunkChannel(records).start(run, group, false);
+            assert.deepEqual(states, [`failed ${sibling.id}`, `passed ${child.id}`]);
+            states.length = 0;
+            await new ChunkChannel(records).start(run, child, false);
+            assert.deepEqual(states, [`passed ${child.id}`]);
+        });
+    }
+
     test("tinytest path labels target the file and keep earlier failures", async () => {
         const { run, file, states, output } = fixture();
         await new ChunkChannel([
@@ -205,5 +266,115 @@ suite("streams", () => {
             },
             { unsafeCleanup: true }
         );
+    });
+});
+
+suite("DebugChannel", () => {
+    function debugFixture(launch: (tracker: vscode.DebugAdapterTracker) => boolean) {
+        const { run, file, child, states, output } = fixture();
+        const folder = { uri: file.uri } as vscode.WorkspaceFolder;
+        const loader = path.resolve("test loader.R");
+        let factory: vscode.DebugAdapterTrackerFactory;
+        let disposed = 0;
+        const channel = new DebugChannel(folder, loader, {
+            registerDebugAdapterTrackerFactory(type, trackerFactory) {
+                assert.equal(type, "R-Debugger");
+                factory = trackerFactory;
+                return {
+                    dispose() {
+                        disposed++;
+                    },
+                };
+            },
+            async startDebugging(workspace, config) {
+                assert.equal(workspace, folder);
+                assert.equal((config as vscode.DebugConfiguration).file, loader);
+                const trackerFor = (file: string) =>
+                    factory.createDebugAdapterTracker({
+                        configuration: { ...(config as vscode.DebugConfiguration), file },
+                    } as unknown as vscode.DebugSession);
+                assert.equal(await trackerFor(loader + ".other"), undefined);
+                const tracker = await trackerFor(loader);
+                if (!tracker) throw Error("No tracker for launched file");
+                return launch(tracker);
+            },
+        });
+        return {
+            start: () => channel.start(run, file, false),
+            child,
+            states,
+            output,
+            disposed: () => disposed,
+        };
+    }
+
+    test("drains split output on termination and disposes the tracker factory", async () => {
+        const debug = debugFixture((tracker) => {
+            const send = (category: string, output: string) =>
+                tracker.onDidSendMessage!({
+                    type: "event",
+                    event: "output",
+                    body: { category, output },
+                });
+            send("stdout", 'VSCODE_R_TEST:{"type":"add_');
+            send("stderr", "diag");
+            send("console", "ignored");
+            send("stdout", 'result","test":"sample","result":"success"}\r');
+            send("stdout", "\ntail");
+            send("stderr", "nostic");
+            tracker.onDidSendMessage!({ type: "event", event: "terminated" });
+            return true;
+        });
+        await debug.start();
+        assert.deepEqual(debug.states, [`passed ${debug.child.id}`]);
+        assert.ok(debug.output().includes("tail\r\n"));
+        assert.ok(debug.output().includes("diagnostic"));
+        assert.ok(!debug.output().includes("ignored"));
+        assert.equal(debug.disposed(), 1);
+    });
+
+    test("rejects failed launches and disposes the tracker factory", async () => {
+        const refused = debugFixture(() => false);
+        await assert.rejects(refused.start(), /did not start/);
+        assert.equal(refused.disposed(), 1);
+        const failed = debugFixture(() => {
+            throw Error("launch failed");
+        });
+        await assert.rejects(failed.start(), /launch failed/);
+        assert.equal(failed.disposed(), 1);
+    });
+
+    test("adapter errors and abnormal exits reject and dispose the tracker factory", async () => {
+        const failed = debugFixture((tracker) => {
+            tracker.onError!(Error("adapter failed"));
+            return true;
+        });
+        await assert.rejects(failed.start(), /adapter failed/);
+        assert.equal(failed.disposed(), 1);
+        const exited = debugFixture((tracker) => {
+            tracker.onExit!(1, undefined);
+            return true;
+        });
+        await assert.rejects(exited.start(), /R debugger exited: 1/);
+        assert.equal(exited.disposed(), 1);
+    });
+
+    test("nonzero R exit rejects on session stop without passing incomplete tests", async () => {
+        const debug = debugFixture((tracker) => {
+            tracker.onDidSendMessage!({
+                type: "event",
+                event: "output",
+                body: {
+                    category: "stdout",
+                    output: '{"type":"add_result","test":"sample","result":"success"}\n',
+                },
+            });
+            tracker.onDidSendMessage!({ type: "event", event: "exited", body: { exitCode: 7 } });
+            tracker.onWillStopSession!();
+            return true;
+        });
+        await assert.rejects(debug.start(), /code 7/);
+        assert.deepEqual(debug.states, []);
+        assert.equal(debug.disposed(), 1);
     });
 });
