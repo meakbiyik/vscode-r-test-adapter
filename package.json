@@ -134,6 +134,13 @@
           "type": "string",
           "scope": "resource"
         },
+        "RTestAdapter.env": {
+          "description": "Environment variables to add or override when running tests (not debugging).",
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "scope": "resource",
+          "default": {}
+        },
         "RTestAdapter.testthatSearchPath": {
           "description": "Path to the testthat tests",
           "type": "string",

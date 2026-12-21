@@ -33,6 +33,25 @@ in VSCode.
 }
 ```
 
+#### Test environment
+
+Set `RTestAdapter.env` in a workspace folder's `.vscode/settings.json` to add or
+replace environment variables for **Run Test** with `testthat` and `tinytest`.
+Other variables are inherited from VS Code. Values are literal strings, not
+shell expressions. The default is `{}`.
+
+```json
+{
+    "RTestAdapter.env": {
+        "NOT_CRAN": "true",
+        "TEST_DATA_DIR": "data/test fixtures"
+    }
+}
+```
+
+This setting does not apply to **Debug Test** (launched by R Debugger) or the
+initial `devtools` version check.
+
 #### Test search paths
 
 The following two options define where to look for tests relative to the current workspace folder.

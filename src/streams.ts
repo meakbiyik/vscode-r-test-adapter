@@ -4,6 +4,7 @@ import * as vscode from "vscode";
 import { DebugProtocol } from "@vscode/debugprotocol";
 import { ANSI, encodeNodeId, findTestRecursively } from "./util";
 import { TestResult } from "./testthat/reporter";
+import { testEnvironment } from "./environment";
 
 type Write = (chunk: string) => void;
 
@@ -204,7 +205,11 @@ export class ProcessChannel extends VSCodeEventStream {
 
     protected execute(stdout: Write, stderr: Write): Promise<void> {
         return new Promise((resolve, reject) => {
-            const child = spawn(this.executable, this.args, { cwd: this.cwd.uri.fsPath });
+            const overrides = vscode.workspace.getConfiguration("RTestAdapter", this.cwd.uri).get("env");
+            const child = spawn(this.executable, this.args, {
+                cwd: this.cwd.uri.fsPath,
+                env: testEnvironment(overrides),
+            });
             child.stdout.setEncoding("utf8").on("data", stdout);
             child.stderr.setEncoding("utf8").on("data", stderr);
             child.once("error", reject);
