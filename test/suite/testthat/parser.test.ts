@@ -69,65 +69,29 @@ suite("testthat/parser", () => {
         expect(matches).to.be.deep.equalInAnyOrder([
             {
                 testLabel: "Email address works",
-                testStartPosition: {
-                    b: 0,
-                    a: 3,
-                },
-                testEndPosition: {
-                    b: 2,
-                    a: 7,
-                },
+                testStartPosition: new vscode.Position(3, 0),
+                testEndPosition: new vscode.Position(7, 2),
             },
             {
                 testLabel: "EMAIL env var",
-                testStartPosition: {
-                    b: 0,
-                    a: 9,
-                },
-                testEndPosition: {
-                    b: 2,
-                    a: 13,
-                },
+                testStartPosition: new vscode.Position(9, 0),
+                testEndPosition: new vscode.Position(13, 2),
             },
             {
                 testSuperLabel: "Email address",
                 testLabel: "works",
-                testStartPosition: {
-                    b: 2,
-                    a: 16,
-                },
-                testEndPosition: {
-                    b: 4,
-                    a: 20,
-                },
-                testSuperStartPosition: {
-                    b: 0,
-                    a: 15,
-                },
-                testSuperEndPosition: {
-                    b: 2,
-                    a: 27,
-                },
+                testStartPosition: new vscode.Position(16, 2),
+                testEndPosition: new vscode.Position(20, 4),
+                testSuperStartPosition: new vscode.Position(15, 0),
+                testSuperEndPosition: new vscode.Position(27, 2),
             },
             {
                 testSuperLabel: "Email address",
                 testLabel: "got EMAIL env var",
-                testStartPosition: {
-                    b: 2,
-                    a: 22,
-                },
-                testEndPosition: {
-                    b: 4,
-                    a: 26,
-                },
-                testSuperStartPosition: {
-                    b: 0,
-                    a: 15,
-                },
-                testSuperEndPosition: {
-                    b: 2,
-                    a: 27,
-                },
+                testStartPosition: new vscode.Position(22, 2),
+                testEndPosition: new vscode.Position(26, 4),
+                testSuperStartPosition: new vscode.Position(15, 0),
+                testSuperEndPosition: new vscode.Position(27, 2),
             },
         ]);
     });
@@ -158,6 +122,24 @@ testthat::describe(base::paste("top", sep = "::", "level"), {
         expect(matches[2].testStartPosition.line).to.equal(6);
     });
 
+    test("R numeric escapes decode in literal titles, paste arguments and separators", async () => {
+        const document = await vscode.workspace.openTextDocument({
+            content: String.raw`test_that(desc = "\u00e9\U0001f600", code = {})
+test_that("\x41\102\xc3\251", {})
+describe(paste0("\u{41}", "\U{1F600}"), {
+  it(paste("\101", "\x42", sep = "\u003a"), {})
+  it(paste("a", "b", sep = "\x2d\076"), {})
+})`,
+        });
+        const matches = await parser._unittestable.findTests(document.uri);
+        expect(matches.map((m) => [m.testSuperLabel, m.testLabel])).to.deep.equal([
+            [undefined, "é😀"],
+            [undefined, "ABé"],
+            ["A😀", "A:B"],
+            ["A😀", "a->b"],
+        ]);
+    });
+
     test("Dynamic and unsupported titles are skipped without losing literal siblings", async () => {
         const document = await vscode.workspace.openTextDocument({
             content: `test_that(paste("prefix", x), {})
@@ -167,6 +149,8 @@ test_that(paste("a", "b", sep = "", sep = "!"), {})
 test_that(paste0("a", sep = "!"), {})
 test_that(paste("a", , "b"), {})
 test_that(paste("a", collapse = ""), {})
+test_that(code = paste("body"), desc = get_title())
+test_that(code = "body", desc = get_title())
 test_that(other::paste("a"), {})
 describe(paste0("dynamic", x), { it("ignored", {}) })
 describe("static", {

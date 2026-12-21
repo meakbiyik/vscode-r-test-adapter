@@ -94,6 +94,32 @@ function literalString(node: Parser.SyntaxNode): string | undefined {
     let result = "";
     for (let i = 1; i < text.length - 1; i++) {
         if (text[i] === "\\") {
+            const rest = text.slice(i);
+            const unicode =
+                /^\\(?:u(?:[\da-fA-F]{1,4}|\{[\da-fA-F]{1,4}\})|U(?:[\da-fA-F]{1,8}|\{[\da-fA-F]{1,8}\}))/.exec(
+                    rest
+                );
+            if (unicode) {
+                const point = parseInt(unicode[0].slice(2).replace(/[{}]/g, ""), 16);
+                if (!point || point > 0x10ffff) return undefined;
+                result += String.fromCodePoint(point);
+                i += unicode[0].length - 1;
+                continue;
+            }
+            // Octal and hex escapes represent bytes, including multibyte UTF-8.
+            const bytes = /^(?:\\(?:x[\da-fA-F]{1,2}|[0-7]{1,3}))+/.exec(rest);
+            if (bytes) {
+                const values = bytes[0]
+                    .slice(1)
+                    .split("\\")
+                    .map((value) =>
+                        value.startsWith("x") ? parseInt(value.slice(1), 16) : parseInt(value, 8)
+                    );
+                if (values.some((value) => !value || value > 255)) return undefined;
+                result += Buffer.from(values).toString("utf8");
+                i += bytes[0].length - 1;
+                continue;
+            }
             const escaped = escapes[text[++i]];
             if (escaped === undefined) return undefined;
             result += escaped;
@@ -106,7 +132,12 @@ function literalString(node: Parser.SyntaxNode): string | undefined {
 
 function testTitle(node: Parser.SyntaxNode): string | undefined {
     // The query can also match later arguments. Never take a body as a title.
-    if (!node.parent?.childForFieldName("value")?.equals(node)) return undefined;
+    const parent = node.parent;
+    if (!parent?.childForFieldName("value")?.equals(node)) return undefined;
+    const first = parent.children.find((token) => token.type !== "comment");
+    if (!first?.equals(node) && first?.text !== "desc" && first?.text !== "description") {
+        return undefined;
+    }
     if (node.type === "string") return literalString(node);
     const name = node.childForFieldName("function")?.text;
     const args = node.childForFieldName("arguments");

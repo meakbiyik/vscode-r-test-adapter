@@ -29,14 +29,9 @@ export async function testthatEntryPoint(
     };
     let devtoolsMethod = major == 2 && minor < 4 ? "test_file" : "test_active_file";
 
-    let isDescribe = false;
-    // This if statement sanitizes the 'test' argument.
-    // 1) for describe(...) tests: retrieve the describe() expression, if the original test is an it(...) expression
-    // 2) for test_that(...) tests:  does nothing
-    if (test.parent != undefined && test.parent.parent != undefined) {
-        test = test.parent;
-        isDescribe = true;
-    }
+    // Selecting an it() runs its enclosing describe(), just like selecting the group.
+    if (test.parent?.parent) test = test.parent;
+    const isDescribe = !isWholeFile && test.children.size > 0;
     let config = vscode.workspace.getConfiguration("RTestAdapter");
     let rRootPackage: string = config.get<string>("RPackageRoot")!;
     if (rRootPackage == "") {

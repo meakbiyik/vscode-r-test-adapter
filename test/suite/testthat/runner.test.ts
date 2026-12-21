@@ -50,6 +50,24 @@ suite("testthat/runner", () => {
         expect(script).not.to.include(item.id);
     });
 
+    test("Running a computed describe group excludes sibling tests", async () => {
+        const uri = vscode.Uri.file(path.join(testRepoTestsPath, "test-email.R"));
+        const file = utils._unittestable.getOrCreateFile(
+            ItemFramework.Testthat,
+            testingTools,
+            uri,
+            true
+        );
+        await parseTestsFromFile(testingTools, file);
+        const group = file.children.get(utils.encodeNodeId(uri.fsPath, "Email address"))!;
+        const run = controller.createTestRun(new vscode.TestRunRequest([group]));
+        const stdout = await runTestthatTest(testingTools, run, group, false);
+        expect(stdout).to.include('"test":"Email address: works"');
+        expect(stdout).to.include('"test":"Email address: got EMAIL env var"');
+        expect(stdout).not.to.include('"test":"Email address works"');
+        expect(stdout).not.to.include('"test":"EMAIL env var"');
+    });
+
     test("Single test file run for pass", async () => {
         const TestItem = utils._unittestable.getOrCreateFile(
             ItemFramework.Testthat,
