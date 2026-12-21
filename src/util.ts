@@ -148,13 +148,13 @@ export async function getDevtoolsVersion(
     RscriptCommand: string
 ): Promise<{ major: number; minor: number; patch: number }> {
     const { stdout, stderr } = await promisify(execFile)(RscriptCommand, [
-        "-e", "cat(as.character(packageVersion('devtools')), '\\n')",
+        "-e", "cat('\\nVSCODE_R_DEVTOOLS:', as.character(packageVersion('devtools')), '\\n', sep='')",
     ]);
-    const version = stdout.trim().match(/^(\d+)\.(\d+)\.(\d+)(?:\.\d+)?$/m);
+    const version = stdout.match(/^VSCODE_R_DEVTOOLS:(\d+)\.(\d+)\.(\d+)(?:\.\d+)?$/m);
     if (!version) {
         throw Error(`devtools version could not be detected. Output:\n${stdout}\n${stderr}`);
     }
-    testingTools.log.info(`devtools version: ${version[0]}`);
+    testingTools.log.info(`devtools version: ${version.slice(1).join(".")}`);
     return { major: Number(version[1]), minor: Number(version[2]), patch: Number(version[3]) };
 }
 

@@ -22,17 +22,35 @@ function lineBuffer(consume: Write) {
     };
 }
 
+const reporterMarker = "VSCODE_R_TEST:";
+
+// jsonlite encodes NULL labels as {} for top-level expectations.
+function isReporterLabel(value: unknown) {
+    return (
+        value == null ||
+        typeof value === "string" ||
+        (typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0)
+    );
+}
+
 function parseReporterLine(line: string): TestResult | undefined {
     try {
         const data = JSON.parse(line);
-        switch (data?.type) {
+        if (!data || typeof data !== "object") return;
+        if (!isReporterLabel(data.test) || !isReporterLabel(data.filename)) return;
+        if (data.type !== "add_result" && "result" in data) return;
+        if (data.location != null && typeof data.location !== "string") return;
+        if (data.message != null && typeof data.message !== "string") return;
+        switch (data.type) {
             case "start_reporter":
-            case "start_file":
-            case "start_test":
-            case "end_test":
-            case "end_file":
             case "end_reporter":
                 return data;
+            case "start_file":
+            case "end_file":
+                return "filename" in data ? data : undefined;
+            case "start_test":
+            case "end_test":
+                return "test" in data ? data : undefined;
             case "add_result":
                 if (["success", "failure", "warning", "error", "skip"].includes(data.result)) {
                     return data;
@@ -63,6 +81,7 @@ interface Outcome {
     started: number;
     duration?: number;
     result?: TestResult["result"];
+    reported?: TestResult["result"];
     messages: vscode.TestMessage[];
 }
 
@@ -76,22 +95,59 @@ export abstract class VSCodeEventStream {
             output += line + "\r\n";
             run.appendOutput(line + "\r\n");
         };
+        const settle = (item: vscode.TestItem, outcome: Outcome) => {
+            if (outcome.reported === outcome.result) return;
+            outcome.reported = outcome.result;
+            const duration = outcome.duration;
+            switch (outcome.result) {
+                case "error":
+                    run.errored(item, outcome.messages, duration);
+                    break;
+                case "warning":
+                case "failure":
+                    run.failed(item, outcome.messages, duration);
+                    break;
+                case "skip":
+                    run.skipped(item);
+                    break;
+                case "success":
+                    run.passed(item, duration);
+                    break;
+            }
+        };
         const stderr = lineBuffer((line) => append(`${ANSI.red}${line}${ANSI.reset}`));
         const stdout = lineBuffer((line) => {
-            const data = parseReporterLine(line);
+            // Match the opening JSON object too: the marker itself can occur in messages.
+            const marker = line.lastIndexOf(reporterMarker + '{"');
+            const record = marker < 0 ? line : line.slice(marker + reporterMarker.length);
+            const data = parseReporterLine(record);
             if (!data) return append(line);
-            output += line + "\n";
-            if (data.type !== "start_test" && data.type !== "add_result") return;
+            if (marker > 0) append(line.slice(0, marker));
+            output += record + "\n";
+            if (!["start_test", "add_result", "end_test"].includes(data.type)) return;
 
             const item = tinytest ? test : testthatItem(test, data);
             if (!item) return;
             let outcome = outcomes.get(item);
+            if (data.type === "end_test") {
+                // Unknown labels fall back to the file, which aggregates multiple tests.
+                if (
+                    !tinytest &&
+                    outcome &&
+                    typeof data.test === "string" &&
+                    data.test &&
+                    item.id !== test.uri!.path
+                ) {
+                    settle(item, outcome);
+                }
+                return;
+            }
             if (!outcome) {
                 outcome = { started: Date.now(), messages: [] };
                 outcomes.set(item, outcome);
                 run.started(item);
             }
-            if (!data.result) return;
+            if (data.type !== "add_result" || !data.result) return;
             outcome.duration = Date.now() - outcome.started;
 
             // An item may have many expectations. Never let a later success hide a diagnostic.
@@ -130,22 +186,7 @@ export abstract class VSCodeEventStream {
             stdout.flush();
             stderr.flush();
             for (const [item, outcome] of outcomes) {
-                const duration = outcome.duration;
-                switch (outcome.result) {
-                    case "error":
-                        run.errored(item, outcome.messages, duration);
-                        break;
-                    case "warning":
-                    case "failure":
-                        run.failed(item, outcome.messages, duration);
-                        break;
-                    case "skip":
-                        run.skipped(item);
-                        break;
-                    case "success":
-                        if (completed) run.passed(item, duration);
-                        break;
-                }
+                if (completed || outcome.result !== "success") settle(item, outcome);
             }
         }
         return output;
