@@ -5,7 +5,8 @@ import { appendFile as _appendFile } from "fs";
 import * as fs from "fs";
 import * as path from "path";
 import * as winreg from "winreg";
-import { spawn } from "child_process";
+import { execFile } from "child_process";
+import { promisify } from "util";
 import { discoverTestFiles } from "./loader";
 
 export const R_DEBUGGER_EXTENSION_ID = "rdebugger.r-debugger";
@@ -90,7 +91,7 @@ export async function getRscriptCommand(testingTools: TestingTools) {
     if (configPath !== undefined && configPath !== null) {
         if ((<string>configPath).length > 0 && fs.existsSync(configPath)) {
             testingTools.log.info(`Using Rscript in the configuration: ${configPath}`);
-            return Promise.resolve(`"${configPath}"`);
+            return configPath;
         } else {
             testingTools.log.warn(
                 `Rscript path given in the configuration ${configPath} is invalid. ` +
@@ -100,12 +101,12 @@ export async function getRscriptCommand(testingTools: TestingTools) {
     }
     if (RscriptPath !== undefined) {
         testingTools.log.info(`Using previously detected Rscript path: ${RscriptPath}`);
-        return Promise.resolve(`"${RscriptPath}"`);
+        return RscriptPath;
     }
     RscriptPath = await lookpath("Rscript");
     if (RscriptPath !== undefined) {
         testingTools.log.info(`Found Rscript in PATH: ${RscriptPath}`);
-        return Promise.resolve(`"${RscriptPath}"`);
+        return RscriptPath;
     }
     if (process.platform != "win32") {
         let candidates = ["/usr/bin", "/usr/local/bin"];
@@ -116,7 +117,7 @@ export async function getRscriptCommand(testingTools: TestingTools) {
                     `found Rscript among candidate paths: ${possibleRscriptPath}`
                 );
                 RscriptPath = possibleRscriptPath;
-                return Promise.resolve(`"${RscriptPath}"`);
+                return RscriptPath;
             }
         }
     } else {
@@ -135,7 +136,7 @@ export async function getRscriptCommand(testingTools: TestingTools) {
             if (fs.existsSync(possibleRscriptPath)) {
                 testingTools.log.info(`found Rscript in registry: ${possibleRscriptPath}`);
                 RscriptPath = possibleRscriptPath;
-                return Promise.resolve(`"${RscriptPath}"`);
+                return RscriptPath;
             }
         } catch (e) { }
     }
@@ -146,33 +147,15 @@ export async function getDevtoolsVersion(
     testingTools: TestingTools,
     RscriptCommand: string
 ): Promise<{ major: number; minor: number; patch: number }> {
-    return new Promise(async (resolve, reject) => {
-        let childProcess = spawn(
-            `${RscriptCommand} -e "suppressMessages(library('devtools'));` +
-            `packageVersion('devtools')"`,
-            {
-                shell: true,
-            }
-        );
-        let stdout = "";
-        vscode
-        childProcess.once("exit", () => {
-            stdout += childProcess.stdout.read() + "\n" + childProcess.stderr.read();
-            let version = stdout.match(/(\d*)\.(\d*)\.(\d*)/i);
-            if (version !== null) {
-                testingTools.log.info(`devtools version: ${version[0]}`);
-                const major = parseInt(version[1]);
-                const minor = parseInt(version[2]);
-                const patch = parseInt(version[3]);
-                resolve({ major, minor, patch });
-            } else {
-                reject(Error("devtools version could not be detected. Output:\n" + stdout));
-            }
-        });
-        childProcess.once("error", (err) => {
-            reject(err);
-        });
-    });
+    const { stdout, stderr } = await promisify(execFile)(RscriptCommand, [
+        "-e", "cat('\\nVSCODE_R_DEVTOOLS:', as.character(packageVersion('devtools')), '\\n', sep='')",
+    ]);
+    const version = stdout.match(/^VSCODE_R_DEVTOOLS:(\d+)\.(\d+)\.(\d+)(?:\.\d+)?$/m);
+    if (!version) {
+        throw Error(`devtools version could not be detected. Output:\n${stdout}\n${stderr}`);
+    }
+    testingTools.log.info(`devtools version: ${version.slice(1).join(".")}`);
+    return { major: Number(version[1]), minor: Number(version[2]), patch: Number(version[3]) };
 }
 
 export function findTestRecursively(testIdToFind: string, testToSearch: vscode.TestItem) {

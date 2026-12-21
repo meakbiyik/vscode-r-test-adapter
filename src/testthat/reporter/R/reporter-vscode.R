@@ -60,7 +60,8 @@ VSCodeReporter <- R6::R6Class("VSCodeReporter",
     },
 
     cat_json = function(x) {
-      self$cat_line(jsonlite::toJSON(x, auto_unbox = TRUE))
+      # Test code may have used cat() without a trailing newline.
+      self$cat_line(paste0("VSCODE_R_TEST:", jsonlite::toJSON(x, auto_unbox = TRUE)))
       flush.console()
     }
   )
