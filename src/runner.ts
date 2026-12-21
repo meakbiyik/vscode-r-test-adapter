@@ -5,7 +5,7 @@ import { tinytestEntryPoint } from './tinytest/runner';
 import * as util from "util";
 import * as path from "path";
 import * as tmp from "tmp-promise";
-import { DebugChannel, ProcessChannel } from "./streams"; // Adjust the path as needed
+import { DebugChannel, ProcessChannel } from "./streams";
 import { appendFile as _appendFile } from "fs";
 import { v4 as uuid } from "uuid";
 const appendFile = util.promisify(_appendFile);
@@ -144,24 +144,16 @@ async function runTest(
         tmpdir: path.dirname(test.uri!.fsPath),
     });
 
-    await appendFile(tmpFilePath, source);
-    let cleanFilePath = tmpFilePath.replace(/\\/g, "/");
-    let RscriptCommand = await getRscriptCommand(testingTools);
-    let command = `${RscriptCommand} ${tmpFilePath}`;
-    let cwd = vscode.workspace.getWorkspaceFolder(test.uri!)!;
-
-    // Use DebugChannel for debug mode to capture detailed debugging information,
-    // and ProcessChannel for normal mode to execute the test script as a subprocess.
-    let eventStream = isDebugMode ? new DebugChannel(testingTools, cwd, cleanFilePath) : new ProcessChannel(command, cwd);
-    return eventStream.start(run, test, isDebugMode, shouldHighlightOutput)
-        .catch(async (err) => {
-            await tmpFileResult.cleanup();
-            throw err;
-        })
-        .then(async (value) => {
-            await tmpFileResult.cleanup();
-            return value;
-        });
+    try {
+        await appendFile(tmpFilePath, source);
+        const cwd = vscode.workspace.getWorkspaceFolder(test.uri!)!;
+        const channel = isDebugMode
+            ? new DebugChannel(cwd, tmpFilePath.replace(/\\/g, "/"))
+            : new ProcessChannel(await getRscriptCommand(testingTools), [tmpFilePath], cwd);
+        return await channel.start(run, test, shouldHighlightOutput);
+    } finally {
+        await tmpFileResult.cleanup();
+    }
 }
 
 export { runHandler, runTest };

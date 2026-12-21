@@ -31,13 +31,14 @@ suite("utils", () => {
     };
 
     test("RScript command can be found", async () => {
-        expect(utils._unittestable.getRscriptCommand(testingTools)).to.eventually.be.fulfilled;
+        const command = await utils.getRscriptCommand(testingTools);
+        expect(command).not.to.include('"');
     });
 
     test("devtools version can be found", async () => {
         let RscriptCommand = await utils._unittestable.getRscriptCommand(testingTools);
-        expect(utils._unittestable.getDevtoolsVersion(testingTools, RscriptCommand)).to.eventually
-            .be.fulfilled;
+        const version = await utils.getDevtoolsVersion(testingTools, RscriptCommand);
+        expect(version.major).to.be.greaterThan(0);
     });
 
     controller.dispose();
