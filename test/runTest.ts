@@ -23,12 +23,7 @@ async function main() {
             extensionDevelopmentPath,
             extensionTestsPath,
             launchArgs: [testRepoPath],
-            extensionTestsEnv: {
-                ...process.env,
-                TEST_GREP: grep ?? "",
-                R_ADAPTER_TEST_KEEP: "inherited",
-                R_ADAPTER_TEST_CHANGE: "original",
-            },
+            extensionTestsEnv: { ...process.env, TEST_GREP: grep ?? "" },
         });
     } catch (err) {
         console.error(err);

@@ -31,6 +31,10 @@ suite("RTestAdapter.env", () => {
             : vscode.ConfigurationTarget.Workspace;
         const settings = config.inspect("env")!;
         const previous = multiRoot ? settings.workspaceFolderValue : settings.workspaceValue;
+        const inherited = {
+            R_ADAPTER_TEST_KEEP: process.env.R_ADAPTER_TEST_KEEP,
+            R_ADAPTER_TEST_CHANGE: process.env.R_ADAPTER_TEST_CHANGE,
+        };
         const literal = `space $HOME %PATH% '" & ; C:\\tmp`;
         const checks = `expect_equal(Sys.getenv("R_ADAPTER_TEST_KEEP"), "inherited")
             expect_equal(Sys.getenv("R_ADAPTER_TEST_CHANGE"), ${JSON.stringify(literal)})`;
@@ -39,12 +43,19 @@ suite("RTestAdapter.env", () => {
         const dir = await tmp.dir({ tmpdir: folder.uri.fsPath, unsafeCleanup: true });
         const testthat = vscode.Uri.file(path.join(dir.path, "testthat", "test-env.R"));
         const tinytest = vscode.Uri.file(path.join(dir.path, "tiny-env.R"));
+        const marker = path.join(dir.path, "sibling-ran");
         try {
+            process.env.R_ADAPTER_TEST_KEEP = "inherited";
+            process.env.R_ADAPTER_TEST_CHANGE = "original";
             await fs.mkdir(path.dirname(testthat.fsPath));
             await fs.writeFile(
                 testthat.fsPath,
                 String.raw`test_that(paste("it's", "\"quoted\"", "C:\\tmp"), {
                     ${checks}
+                })
+                test_that("unselected sibling", {
+                    writeLines("ran", ${JSON.stringify(marker)})
+                    expect_true(TRUE)
                 })` + "\n"
             );
             await fs.writeFile(tinytest.fsPath, checks + "\n");
@@ -58,6 +69,7 @@ suite("RTestAdapter.env", () => {
             try {
                 await config.update("env", { R_ADAPTER_TEST_CHANGE: literal }, target);
                 await expectRunPassed(selected!, tiny);
+                expect(await fs.readdir(dir.path)).not.to.include(path.basename(marker));
                 expect(process.env.R_ADAPTER_TEST_CHANGE).to.equal("original");
             } finally {
                 await config.update("env", previous, target);
@@ -69,6 +81,13 @@ suite("RTestAdapter.env", () => {
             );
             await expectRunPassed(tiny);
         } finally {
+            for (const [name, value] of Object.entries(inherited)) {
+                if (value === undefined) {
+                    delete process.env[name];
+                } else {
+                    process.env[name] = value;
+                }
+            }
             tools.controller.items.delete(testthat.path);
             tools.controller.items.delete(tinytest.path);
             await dir.cleanup();
