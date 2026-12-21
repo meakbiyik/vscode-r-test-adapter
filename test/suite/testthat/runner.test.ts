@@ -1,3 +1,4 @@
+import { testthatEntryPoint } from "../../../src/testthat/runner";
 import { runTestthatTest } from "../../../src/runner";
 import * as utils from "../../../src/util";
 import parseTestsFromFile from "../../../src/testthat/parser";
@@ -38,6 +39,16 @@ suite("testthat/runner", () => {
         tempFilePaths,
         context: <vscode.ExtensionContext>{},
     };
+
+    test("Entry point quotes test and describe titles as R strings", async () => {
+        const uri = vscode.Uri.file(path.join(testRepoTestsPath, "test-email.R"));
+        const label = `it's "quoted" C:\\tmp\nnext`;
+        const item = controller.createTestItem(utils.encodeNodeId(uri.fsPath, label), label, uri);
+        const script = await testthatEntryPoint(testingTools, item, false, false);
+        const comparison = String.raw`if ("it's \"quoted\" C:\\tmp\nnext" == desc)`;
+        expect(script.split(comparison)).to.have.length(3);
+        expect(script).not.to.include(item.id);
+    });
 
     test("Single test file run for pass", async () => {
         const TestItem = utils._unittestable.getOrCreateFile(

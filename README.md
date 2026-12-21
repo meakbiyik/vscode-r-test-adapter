@@ -11,6 +11,12 @@ Additionally, in order to debug tests, you will need to install:
  1. the [R Debugger extension](https://marketplace.visualstudio.com/items/?itemName=RDebugger.r-debugger)
  2. the [vscDebugger](https://github.com/ManuelHentschel/vscDebugger) package in R
 
+## testthat title discovery
+
+The adapter discovers `test_that()`, `describe()` and `it()` titles written as quoted strings or as `paste()` and `paste0()` calls with quoted string arguments. Calls can span multiple lines. For example, `paste("read", "file")` gives `read file`, `paste("read", "file", sep = "-")` gives `read-file`, and `paste0("read", "File")` gives `readFile`.
+
+Discovery does not run R. Titles that depend on variables, nested calls or other expressions are skipped. Only `paste()` supports a literal `sep` argument.
+
 ## Configuration
 
 The following parameters are supported .vscode/settings.json.

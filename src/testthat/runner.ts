@@ -42,7 +42,7 @@ export async function testthatEntryPoint(
     if (rRootPackage == "") {
         rRootPackage = vscode.workspace.getWorkspaceFolder(test.uri!)!.uri.fsPath.replace(/\\/g, "/");
     }
-    const testLabel = test?.label;
+    const testLabel = JSON.stringify(test.label);
     const testPath = test?.uri!.fsPath.replace(/\\/g, "/");
 
     return `
@@ -51,8 +51,6 @@ export async function testthatEntryPoint(
 # This file modifies the original behavior of the testthat::test_that and testthat::describe methods
 # such that they trigger only the tests specified by the 'desc' argument.
 # Please report any unwanted effects at https://github.com/meakbiyik/vscode-r-test-adapter/issues.
-
-# Entry point for the '${test.id}' test follows...
 
 TEST_THAT <- "test_that"
 DESCRIBE <- "describe"
@@ -68,7 +66,7 @@ if (!IS_WHOLE_FILE_TEST) {
     if (IS_DESCRIBE) {
         orig_describe <- testthat::describe
         new_describe <- function(desc, ...) {
-            if ('${testLabel}' == desc) {
+            if (${testLabel} == desc) {
                 orig_describe(desc, ...)
             }
         }
@@ -76,7 +74,7 @@ if (!IS_WHOLE_FILE_TEST) {
     } else {
         orig_test_that <- testthat::test_that
         new_test_that <- function(desc, ...) {
-            if ('${testLabel}' == desc) {
+            if (${testLabel} == desc) {
                 orig_test_that(desc, ...)
             }
         }
