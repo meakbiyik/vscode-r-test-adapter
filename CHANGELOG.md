@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [unreleased] - xx.xx.xxxx
 
+## [0.10.0] - 21.12.2026
+
+-   Added discovery of testthat titles built with `paste()` and `paste0()` using string literals and fixed selection of `describe()` groups (#49)
+-   Added `RTestAdapter.env` to set environment variables per workspace folder for ordinary test runs, not debug sessions (#49)
+-   Changed the adapter to launch `Rscript` without a shell (#48)
+-   Fixed reporting of results split across output chunks and grouped test results in testthat 3.3 (#48)
+-   Applied MITNC-1.0 only to contributions solely owned by Eren Akbiyik. Prior grants remain intact, other contributors' work remains under MIT, and separately licensed material retains its own terms (#47)
+-   Updated `word-wrap`, `yaml` and `lint-staged` without changing runtime dependencies (#46)
+
 ## [0.9.1] - 27.10.2025
 
 -   Fixed handling of multiple workspace folders (#39) (Thanks to @kubajal)
@@ -212,7 +221,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 -   Initial release of the VS Code R Test Explorer extension.
 -   Contains the infrastructure to parse and run R tests written with testthat framework.
 
-[unreleased]: https://github.com/meakbiyik/vscode-r-test-adapter/compare/v0.9.1...HEAD
+[unreleased]: https://github.com/meakbiyik/vscode-r-test-adapter/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/meakbiyik/vscode-r-test-adapter/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/meakbiyik/vscode-r-test-adapter/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/meakbiyik/vscode-r-test-adapter/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/meakbiyik/vscode-r-test-adapter/compare/v0.8.0...v0.8.1
