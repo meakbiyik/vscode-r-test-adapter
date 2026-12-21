@@ -2,6 +2,7 @@ import { expect } from "chai";
 import { promises as fs } from "fs";
 import * as path from "path";
 import * as tmp from "tmp-promise";
+import { v4 as uuid } from "uuid";
 import * as vscode from "vscode";
 import { loadTestsFromFile } from "../../src/loader";
 import { getTestingTools } from "../../src/main";
@@ -36,29 +37,38 @@ suite("RTestAdapter.env", () => {
             R_ADAPTER_TEST_CHANGE: process.env.R_ADAPTER_TEST_CHANGE,
         };
         const literal = `space $HOME %PATH% '" & ; C:\\tmp`;
-        const checks = `expect_equal(Sys.getenv("R_ADAPTER_TEST_KEEP"), "inherited")
-            expect_equal(Sys.getenv("R_ADAPTER_TEST_CHANGE"), ${JSON.stringify(literal)})`;
-
-        // devtools needs a testthat directory, but keep it outside the discovery globs.
+        // devtools 2.3.2 filters tests/testthat by basename, ignoring the supplied directory.
+        const testthat = vscode.Uri.joinPath(folder.uri, "tests", "testthat", `test-env-${uuid()}.R`);
+        // Ignore even delayed watcher events, as the runner does for its temporary loaders.
+        tools.tempFilePaths.push(testthat.fsPath);
+        let fixture: tmp.FileResult | undefined;
         const dir = await tmp.dir({ tmpdir: folder.uri.fsPath, unsafeCleanup: true });
-        const testthat = vscode.Uri.file(path.join(dir.path, "testthat", "test-env.R"));
+        const checks = (output: string) => `expect_equal(Sys.getenv("R_ADAPTER_TEST_KEEP"), "inherited")
+            expect_equal(Sys.getenv("R_ADAPTER_TEST_CHANGE"), ${JSON.stringify(literal)})
+            writeLines(Sys.getenv("R_ADAPTER_TEST_CHANGE"), ${JSON.stringify(output)}, sep = "")`;
+        const testthatOutput = path.join(dir.path, "testthat-value");
+        const tinytestOutput = path.join(dir.path, "tinytest-value");
         const tinytest = vscode.Uri.file(path.join(dir.path, "tiny-env.R"));
         const marker = path.join(dir.path, "sibling-ran");
         try {
             process.env.R_ADAPTER_TEST_KEEP = "inherited";
             process.env.R_ADAPTER_TEST_CHANGE = "original";
-            await fs.mkdir(path.dirname(testthat.fsPath));
+            fixture = await tmp.file({
+                tmpdir: path.dirname(testthat.fsPath),
+                name: path.basename(testthat.fsPath),
+                discardDescriptor: true,
+            });
             await fs.writeFile(
                 testthat.fsPath,
                 String.raw`test_that(paste("it's", "\"quoted\"", "C:\\tmp"), {
-                    ${checks}
+                    ${checks(testthatOutput)}
                 })
                 test_that("unselected sibling", {
                     writeLines("ran", ${JSON.stringify(marker)})
                     expect_true(TRUE)
                 })` + "\n"
             );
-            await fs.writeFile(tinytest.fsPath, checks + "\n");
+            await fs.writeFile(tinytest.fsPath, checks(tinytestOutput) + "\n");
             const file = getOrCreateFile(ItemFramework.Testthat, tools, testthat, true);
             await loadTestsFromFile(tools, file);
             const selected = file.children.get(
@@ -69,6 +79,9 @@ suite("RTestAdapter.env", () => {
             try {
                 await config.update("env", { R_ADAPTER_TEST_CHANGE: literal }, target);
                 await expectRunPassed(selected!, tiny);
+                for (const output of [testthatOutput, tinytestOutput]) {
+                    expect(await fs.readFile(output, "utf8")).to.equal(literal);
+                }
                 expect(await fs.readdir(dir.path)).not.to.include(path.basename(marker));
                 expect(process.env.R_ADAPTER_TEST_CHANGE).to.equal("original");
             } finally {
@@ -90,7 +103,7 @@ suite("RTestAdapter.env", () => {
             }
             tools.controller.items.delete(testthat.path);
             tools.controller.items.delete(tinytest.path);
-            await dir.cleanup();
+            await Promise.all([fixture?.cleanup(), dir.cleanup()]);
         }
     });
 });
