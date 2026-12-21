@@ -13,7 +13,7 @@ test_that("EMAIL env var", {
     "bugs.bunny@acme.com")
 })
 
-testthat::describe(paste("Email", "address"), {
+testthat::describe(description = paste("Email", "address"), code = {
   it("works", {
     skip("Skip for test reasons")
     mockery::stub(email_address, "system", "jambajoe@joe.joe")

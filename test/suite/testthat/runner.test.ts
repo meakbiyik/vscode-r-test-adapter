@@ -45,8 +45,9 @@ suite("testthat/runner", () => {
         const label = `it's "quoted" C:\\tmp\nnext`;
         const item = controller.createTestItem(utils.encodeNodeId(uri.fsPath, label), label, uri);
         const script = await testthatEntryPoint(testingTools, item, false, false);
-        const comparison = String.raw`if ("it's \"quoted\" C:\\tmp\nnext" == desc)`;
-        expect(script.split(comparison)).to.have.length(3);
+        const quoted = String.raw`"it's \"quoted\" C:\\tmp\nnext"`;
+        expect(script).to.include(`if (${quoted} == description)`);
+        expect(script).to.include(`if (${quoted} == desc)`);
         expect(script).not.to.include(item.id);
     });
 

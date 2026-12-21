@@ -60,9 +60,9 @@ new_test_that <- function(...) { }
 if (!IS_WHOLE_FILE_TEST) {
     if (IS_DESCRIBE) {
         orig_describe <- testthat::describe
-        new_describe <- function(desc, ...) {
-            if (${testLabel} == desc) {
-                orig_describe(desc, ...)
+        new_describe <- function(description, ...) {
+            if (${testLabel} == description) {
+                orig_describe(description, ...)
             }
         }
 
