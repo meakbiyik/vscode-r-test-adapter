@@ -9,9 +9,10 @@ trigger:
 strategy:
     matrix:
         linux:
-            imageName: "ubuntu-22.04"
+            imageName: "ubuntu-24.04"
         linux-old-devtools:
-            imageName: "ubuntu-22.04"
+            imageName: "ubuntu-24.04"
+            legacyDevtools: "2.3.2"
         # mac:
         #   imageName: 'macos-latest'
         windows:
@@ -34,41 +35,48 @@ steps:
       condition: eq(variables['Agent.OS'], 'Windows_NT')
 
     - bash: |
-          sudo add-apt-repository ppa:cran/libgit2
-          sudo add-apt-repository ppa:c2d4u.team/c2d4u4.0+
-          sudo add-apt-repository ppa:marutter/rrutter
-          sudo add-apt-repository ppa:marutter/c2d4u
+          set -euo pipefail
+          # Prefer Ubuntu binaries even if the hosted image has a newer CRAN R installed.
+          sudo tee /etc/apt/preferences.d/ubuntu-r >/dev/null <<'EOF'
+          Package: r-base* r-recommended r-cran-*
+          Pin: release o=Ubuntu
+          Pin-Priority: 1001
+          EOF
           sudo apt-get update
-          sudo apt-get install libcurl4-gnutls-dev libssh2-1-dev libgit2-dev libxml2-dev
-          sudo apt-get install r-cran-devtools
-          sudo Rscript -e "install.packages('mockery',repos = 'http://cran.r-project.org')"
-          sudo Rscript -e "install.packages('tinytest', repos = 'http://cran.r-project.org')"
-      displayName: "Install devtools for Linux"
-      condition: eq(variables['Agent.JobName'], 'Job linux')
+          sudo apt-get install -y --allow-downgrades --no-install-recommends \
+              r-base r-base-core r-base-dev r-recommended r-cran-devtools r-cran-testthat \
+              r-cran-mockery r-cran-httr r-cran-tinytest r-cran-jsonlite r-cran-dt r-cran-covr \
+              r-cran-ellipsis r-cran-rcmdcheck xvfb
+          test "$(command -v Rscript)" -ef /usr/bin/Rscript
+          mkdir -p "$AGENT_TEMPDIRECTORY/R-library"
+          echo "##vso[task.setvariable variable=R_LIBS_USER]$AGENT_TEMPDIRECTORY/R-library"
+          echo "##vso[task.setvariable variable=R_LIBS_SITE]/usr/lib/R/site-library"
+      displayName: "Install Ubuntu R and test dependencies"
+      condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'))
 
     - bash: |
-          sudo add-apt-repository ppa:cran/libgit2
-          sudo add-apt-repository ppa:c2d4u.team/c2d4u4.0+
-          sudo add-apt-repository ppa:marutter/rrutter
-          sudo add-apt-repository ppa:marutter/c2d4u
-          sudo apt-get update
-          sudo apt-get install libcurl4-gnutls-dev libssh2-1-dev libgit2-dev libxml2-dev
-          sudo Rscript -e "install.packages('remotes', repos = 'http://cran.r-project.org')"
-          sudo Rscript -e "remotes::install_version('devtools', version='2.3.2')"
-          sudo Rscript -e "install.packages('mockery', repos = 'http://cran.r-project.org')"
-          sudo Rscript -e "install.packages('tinytest', repos = 'http://cran.r-project.org')"
-      displayName: "Install previous version of devtools for Linux"
-      condition: eq(variables['Agent.JobName'], 'Job linux-old-devtools')
+          /usr/bin/Rscript - <<'RSCRIPT'
+          url <- paste0("https://cloud.r-project.org/src/contrib/Archive/devtools/devtools_",
+                        Sys.getenv("LEGACYDEVTOOLS"), ".tar.gz")
+          install.packages(url, lib = Sys.getenv("R_LIBS_USER"), repos = NULL,
+                           type = "source", dependencies = FALSE)
+          RSCRIPT
+      displayName: "Install archived devtools without upgrading dependencies"
+      condition: and(succeeded(), eq(variables['legacyDevtools'], '2.3.2'))
 
     - bash: |
-          Rscript -e "install.packages('devtools', repos = 'http://cran.r-project.org', type='binary');install.packages('mockery',repos = 'http://cran.r-project.org', type='binary');install.packages('httr',repos = 'http://cran.r-project.org', type='binary'); install.packages('tinytest', repos = 'http://cran.r-project.org')"
-      displayName: "Install devtools"
-      condition: eq(variables['Agent.OS'], 'Windows_NT')
-
-    - bash: |
-          Rscript -e "install.packages('devtools', repos = 'http://cran.r-project.org', type='mac.binary');install.packages('mockery',repos = 'http://cran.r-project.org', type='mac.binary'); install.packages('tinytest', repos = 'http://cran.r-project.org')"
-      displayName: "Install devtools"
-      condition: eq(variables['Agent.OS'], 'Darwin')
+          Rscript - <<'RSCRIPT'
+          packages <- c("devtools", "testthat", "mockery", "httr", "tinytest", "jsonlite", "DT", "covr", "fs", "rlang", "withr")
+          if (.Platform$OS.type == "windows") {
+              install.packages(packages, repos = "https://cloud.r-project.org", type = "binary")
+          }
+          for (pkg in packages) loadNamespace(pkg)
+          version <- as.character(packageVersion("devtools"))
+          message(R.version.string, "; devtools ", version)
+          expected <- Sys.getenv("LEGACYDEVTOOLS")
+          if (nzchar(expected)) stopifnot(version == expected)
+          RSCRIPT
+      displayName: "Install Windows binaries and verify R packages on all platforms"
 
     - bash: |
           /usr/bin/Xvfb :99 -screen 0 1024x768x24 > /dev/null 2>&1 &
@@ -77,10 +85,10 @@ steps:
       condition: and(succeeded(), eq(variables['Agent.OS'], 'Linux'))
 
     - bash: |
+          set -euo pipefail
           echo ">>> Compile vscode-test"
-          npm install && npm run build
-          echo ">>> Show file directory"
-          ls
+          npm ci
+          npm run build
           echo ">>> Run integration test"
           npm test
       displayName: Run Tests
